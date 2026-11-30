@@ -26,15 +26,22 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 //    Chrome doesn't let extensions block closing a tab, so if it's closed we open it again.
 const PAGE = chrome.runtime.getURL(PINNED_PAGE);
 
+// A tab Chrome restored before the extension finished loading (or open while it reloaded)
+// stays on "…is blocked" (ERR_BLOCKED_BY_CLIENT) even once we're running. Ours is titled "Bookmarks".
+const dead = t => t.status === 'complete' && t.title !== 'Bookmarks';
+chrome.tabs.onActivated.addListener(({ tabId }) => chrome.tabs.get(tabId)
+  .then(t => [t.url, t.pendingUrl].some(u => u?.startsWith(chrome.runtime.getURL('bookmarks.html'))) && dead(t) && chrome.tabs.reload(tabId))
+  .catch(() => {}));
+
 let pending; // startup fires several events at once; only open one tab
 // windowId: where to open it if it's missing. Default: the window you used last.
 function ensurePage(windowId) {
   pending ??= (async () => {
     const open = await findPinnedPages();
     // Copies left over from earlier restarts: keep one (the one you're looking at, if any).
-    open.sort((a, b) => b.active - a.active);
+    open.sort((a, b) => dead(a) - dead(b) || b.active - a.active);
     if (open.length > 1) await chrome.tabs.remove(open.slice(1).map(t => t.id)).catch(() => {});
-    if (open.length) return;
+    if (open.length) return dead(open[0]) && chrome.tabs.reload(open[0].id);
     if (windowId === undefined) {
       windowId = (await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null))?.id;
     }
