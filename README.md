@@ -32,6 +32,10 @@ The screenshots use made-up sample data.
 
 ![Sync panel](screenshots/sync.png)
 
+**Update:** when a newer release is on GitHub, a blue button appears next to Sync and opens the release page.
+
+![Update button](screenshots/update.png)
+
 ## Install
 
 1. Download `url-bookmarker-<version>.zip` from [Releases](https://github.com/lakshaykumar-smartdata/url-bookmarker/releases) (or clone this repo) and unzip it to a folder that won't move, e.g. `C:\Extensions\url-bookmarker`. Avoid OneDrive, Downloads and USB drives: if Chrome can't find the folder at startup, it turns the extension off.
