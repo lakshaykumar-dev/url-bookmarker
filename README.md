@@ -48,6 +48,7 @@ The screenshots use made-up sample data.
 - **Edit titles.** Hover a link and click the pencil to rename it (Enter or click away saves, Esc cancels). In the popup, edit the title box (with the pencil) before saving; on a page you already saved, changing it and clicking **Update title** renames the saved link. Renames sync to your other browsers.
 - **Frequently used.** Home shows the 8 links you open most from the bookmarks page (click, Ctrl+click or middle click), as shortcut tiles under Google search. Hover a tile and click × to drop it from the row. Counts stay in this browser; they aren't synced or backed up.
 - **Chrome bookmarks.** The sidebar lists your browser's own bookmark folders under *Chrome bookmarks*, below your folders. They're read-only here and update live; edit them in Chrome's bookmark manager.
+- **Updates.** The header shows your version next to "Developed by Lakshay". When a newer release is on GitHub, an **Update to vX** button appears next to Sync and opens the release page. Download the zip and unzip it over the extension's folder (or run `git pull`); the extension reloads by itself within a minute. It checks GitHub twice a day.
 - **Import** on the bookmarks page accepts this extension's JSON export or a Bonjourr backup. It only adds what's missing (links, to-dos, notes); nothing you have is changed.
 
 ## Backups

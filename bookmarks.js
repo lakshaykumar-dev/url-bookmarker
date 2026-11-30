@@ -448,6 +448,23 @@ const restoredToast = r => {
 };
 chrome.storage.local.get('restoredNotice').then(r => restoredToast(r.restoredNotice));
 chrome.storage.onChanged.addListener(c => restoredToast(c.restoredNotice?.newValue));
+
+// Version in the header. When GitHub has a newer release (background.js checks twice a day),
+// an Update link to it appears next to Sync.
+const myVersion = chrome.runtime.getManifest().version;
+$('ver').textContent = `v${myVersion}`;
+function isNewer(a, b) {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+function showUpdate(u) {
+  const on = /^[\d.]+$/.test(u?.version || '') && isNewer(u.version, myVersion) && /^https:\/\/github\.com\//.test(u.url);
+  $('update').hidden = !on;
+  if (on) { $('update').href = u.url; $('updateLabel').textContent = `Update to v${u.version}`; }
+}
+chrome.storage.local.get('updateInfo').then(r => showUpdate(r.updateInfo));
+chrome.storage.onChanged.addListener(c => c.updateInfo && showUpdate(c.updateInfo.newValue));
 chrome.storage.onChanged.addListener(c => (c.bookmarks || c.folders || c.todos || c.notes) && load());
 
 // ---------- Sync (the work happens in background.js) ----------

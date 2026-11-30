@@ -249,7 +249,25 @@ chrome.alarms.onAlarm.addListener(a => {
   if (a.name !== 'sync') return;
   queue(sync);
   reloadIfUpdated();
+  checkRelease();
 });
+// A newer release on GitHub? The bookmarks page then shows an Update link to it.
+// At most twice a day (GitHub allows 60 unauthenticated calls an hour).
+async function checkRelease(force) {
+  const { updateInfo } = await chrome.storage.local.get('updateInfo');
+  if (!force && Date.now() - (updateInfo?.at ?? 0) < 12 * 36e5) return;
+  let info = { ...updateInfo, at: Date.now() };
+  try {
+    const r = await fetch('https://api.github.com/repos/lakshaykumar-smartdata/url-bookmarker/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+    if (r.ok) {
+      const { tag_name, html_url } = await r.json();
+      info = { at: Date.now(), version: String(tag_name).replace(/^v/, ''), url: html_url };
+    }
+  } catch {}
+  await chrome.storage.local.set({ updateInfo: info });
+}
+chrome.runtime.onStartup.addListener(() => checkRelease());
+chrome.runtime.onInstalled.addListener(() => checkRelease(true));
 // New files on disk (git pull, an edit) apply within a minute in every browser, even if the
 // bookmarks tab is never refreshed. The bookmarks tab reopens by itself afterwards.
 async function reloadIfUpdated() {

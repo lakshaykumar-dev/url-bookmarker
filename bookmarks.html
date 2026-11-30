@@ -33,6 +33,11 @@
     .brand { display: flex; align-items: center; gap: 10px; width: 228px; flex: none; font-weight: 650; font-size: 16px; }
     .brand img { width: 28px; height: 28px; }
     .brand span { display: flex; flex-direction: column; line-height: 1.15; }
+    .brand small span { display: inline; }
+    .btn.update, body.photo .btn.update { background: #2563eb; border-color: #2563eb; color: #fff; text-decoration: none; }
+    .btn.update:hover, body.photo .btn.update:hover { background: #1d4ed8; }
+    .btn.update .i { color: #fff; }
+    .btn.update[hidden] { display: none; }
     .brand small { font-size: 10.5px; font-weight: 500; color: var(--faint); letter-spacing: .2px; }
     .search { flex: 1; max-width: 620px; position: relative; display: flex; align-items: center; }
     .search .i { position: absolute; left: 12px; color: var(--faint); pointer-events: none; }
@@ -553,13 +558,16 @@
   </div>
 
   <header>
-    <div class="brand"><img src="icons/icon128.png" alt=""><span>Bookmarks<small>Developed by Lakshay</small></span></div>
+    <div class="brand"><img src="icons/icon128.png" alt=""><span>Bookmarks<small>Developed by Lakshay · <span id="ver"></span></small></span></div>
     <label class="search">
       <svg class="i"><use href="#i-search"/></svg>
       <input id="q" type="search" placeholder="Search by title, URL or folder" aria-label="Search bookmarks" autocomplete="off">
       <kbd>/</kbd>
     </label>
     <div class="actions">
+      <a class="btn update" id="update" target="_blank" rel="noopener" hidden
+        title="A new version is on GitHub. Download the zip and unzip it over this extension's folder (or run git pull). It reloads by itself.">
+        <svg class="i"><use href="#i-download"/></svg><span id="updateLabel">Update</span></a>
       <button class="btn" id="syncBtn" title="Sync"><svg class="i"><use href="#i-sync"/></svg><span>Sync</span></button>
       <button class="btn" id="import" title="Import JSON"><svg class="i"><use href="#i-upload"/></svg><span>Import</span></button>
       <button class="btn" id="export" title="Export JSON"><svg class="i"><use href="#i-download"/></svg><span>Export</span></button>
