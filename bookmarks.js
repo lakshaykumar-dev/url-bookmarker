@@ -519,11 +519,15 @@ $('syncPanel').onsubmit = e => {
 $('signUp').onclick = () => {
   if (!$('syncPanel').reportValidity()) return;
   accountStep(async () => {
-    const s = await sbFetch('/auth/v1/signup', { method: 'POST', body: credentials() });
-    if (s?.access_token) return useAccount(toAccount(s));
-    // Email confirmation is on in Supabase: no session until the link in the email is clicked.
-    $('syncNote').textContent = '';
-    toast(`Check ${credentials().email} for a confirmation link, then sign in here.`);
+    // The confirmation link comes back to auth.html in this extension, which signs you in.
+    // Needs chrome-extension://<id>/** in Supabase's Redirect URLs; otherwise it goes to the Site URL.
+    const signupNonce = crypto.randomUUID();
+    await chrome.storage.local.set({ signupNonce });
+    const back = encodeURIComponent(chrome.runtime.getURL(`auth.html?n=${signupNonce}`));
+    const s = await sbFetch(`/auth/v1/signup?redirect_to=${back}`, { method: 'POST', body: credentials() });
+    if (s?.access_token) return useAccount(toAccount(s)); // email confirmation is off in Supabase
+    $('acctPassword').value = '';
+    toast(`Check ${credentials().email} and click "Confirm your mail". That signs you in here.`);
   });
 };
 $('signOut').onclick = () => accountStep(async () => {
@@ -533,6 +537,15 @@ $('signOut').onclick = () => accountStep(async () => {
   toast('Signed out. Your links stay in this browser.');
 });
 $('syncNow').onclick = syncNow;
+// auth.html leaves the session here after you confirm your email.
+async function takeConfirmed(account) {
+  if (!account) return;
+  await chrome.storage.local.remove('confirmedSession');
+  await useAccount(account);
+  toast(`Email confirmed. You're signed in as ${account.email}.`);
+}
+chrome.storage.local.get('confirmedSession').then(r => takeConfirmed(r.confirmedSession));
+chrome.storage.onChanged.addListener(c => takeConfirmed(c.confirmedSession?.newValue));
 chrome.storage.onChanged.addListener(c => (c.account || c.syncStatus) && showSync());
 document.addEventListener('visibilitychange', () => document.hidden || syncNow());
 showSync();

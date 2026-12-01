@@ -66,7 +66,7 @@ The screenshots use made-up sample data.
 
 ## Sync with your account
 
-Click **Sign in** on the bookmarks page, enter an email and a password (at least 6 characters) and click **Create account**. If Supabase asks you to confirm your email, click the link in the email, then come back and click **Sign in**. Your links, folders, to-dos, notes, Home greeting name and world clocks upload to your account.
+Click **Sign in** on the bookmarks page, enter an email and a password (at least 6 characters) and click **Create account**. If Supabase asks you to confirm your email, click **Confirm your mail** in the email: it comes back to the extension and signs you in. Your links, folders, to-dos, notes, Home greeting name and world clocks upload to your account.
 
 On another computer or browser, install the extension and sign in with the same email and password: everything comes down within a few seconds. Each browser syncs every minute and right after a change; deletes, renames and folder order sync too.
 
@@ -77,6 +77,8 @@ On another computer or browser, install the extension and sign in with the same 
 
 Accounts live in a [Supabase](https://supabase.com) project. The project URL and its *publishable* key are in `shared.js` (`SB_URL`, `SB_KEY`). The publishable key is meant to be public: row-level security lets each signed-in user read and write only their own row. Run [`supabase.sql`](supabase.sql) once in the project's SQL Editor to create the `bookmarker_data` table and its policies. Never put the `service_role` or secret key in the extension.
 
+So the confirmation email comes back to the extension, add `chrome-extension://dahemekchifjfjfbccdkpagnfdgebdbl/**` under **Authentication → URL Configuration → Redirect URLs** (the `key` in manifest.json keeps this ID the same everywhere). Without it, Supabase sends people to the project's Site URL instead; their email is still confirmed and they can sign in by hand. The link only signs someone in on the browser that started that sign-up.
+
 ## Files
 
 | File | What it does |
@@ -85,5 +87,6 @@ Accounts live in a [Supabase](https://supabase.com) project. The project URL and
 | `bookmarks.html/js` | Bookmarks page: folders, search, rename/delete, undo |
 | `home.js` | Home tab: slideshow and clocks |
 | `shared.js` | Import/merge, sync merge, site icons, export, Supabase sign-in |
+| `auth.html/js` | Where the email confirmation link lands; signs you in |
 | `background.js` | Import on install, auto-backup, keeps the bookmarks tab pinned |
 | `icons/make_icons.py` | Regenerates the toolbar icons (needs Pillow) |
