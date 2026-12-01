@@ -520,15 +520,26 @@ $('syncPanel').onsubmit = e => {
   e.preventDefault();
   accountStep(async () => useAccount(toAccount(await sbFetch('/auth/v1/token?grant_type=password', { method: 'POST', body: credentials() }))));
 };
+// Links in Supabase's emails (confirm sign-up, reset password) come back to auth.html in this
+// extension. Needs chrome-extension://<id>/** in Supabase's Redirect URLs; otherwise they go to
+// the Site URL. The nonce lets auth.html sign you in only on the browser that asked for the email.
+async function emailReturn() {
+  const authNonce = crypto.randomUUID();
+  await chrome.storage.local.set({ authNonce });
+  return encodeURIComponent(chrome.runtime.getURL(`auth.html?n=${authNonce}`));
+}
+$('forgot').onclick = () => {
+  if (!$('acctEmail').reportValidity()) return;
+  accountStep(async () => {
+    const { email } = credentials();
+    await sbFetch(`/auth/v1/recover?redirect_to=${await emailReturn()}`, { method: 'POST', body: { email } });
+    toast(`If ${email} has an account, an email with a reset link is on its way. The link lets you choose a new password.`);
+  });
+};
 $('signUp').onclick = () => {
   if (!$('syncPanel').reportValidity()) return;
   accountStep(async () => {
-    // The confirmation link comes back to auth.html in this extension, which signs you in.
-    // Needs chrome-extension://<id>/** in Supabase's Redirect URLs; otherwise it goes to the Site URL.
-    const signupNonce = crypto.randomUUID();
-    await chrome.storage.local.set({ signupNonce });
-    const back = encodeURIComponent(chrome.runtime.getURL(`auth.html?n=${signupNonce}`));
-    const s = await sbFetch(`/auth/v1/signup?redirect_to=${back}`, { method: 'POST', body: credentials() });
+    const s = await sbFetch(`/auth/v1/signup?redirect_to=${await emailReturn()}`, { method: 'POST', body: credentials() });
     if (s?.access_token) return useAccount(toAccount(s)); // email confirmation is off in Supabase
     $('acctPassword').value = '';
     toast(`Check ${credentials().email} and click "Confirm your mail". That signs you in here.`);
@@ -546,7 +557,7 @@ async function takeConfirmed(account) {
   if (!account) return;
   await chrome.storage.local.remove('confirmedSession');
   await useAccount(account);
-  toast(`Email confirmed. You're signed in as ${account.email}.`);
+  toast(`You're signed in as ${account.email}.`);
 }
 chrome.storage.local.get('confirmedSession').then(r => takeConfirmed(r.confirmedSession));
 chrome.storage.onChanged.addListener(c => takeConfirmed(c.confirmedSession?.newValue));

@@ -72,12 +72,13 @@ On another computer or browser, install the extension and sign in with the same 
 
 - **Sign out** keeps your links in that browser. If someone else then signs in there, they start from their own account; your links stay safe in yours.
 - If the session ends (for example you changed your password), the panel says so; sign in again.
+- **Forgot password?** under the password box emails you a reset link. It opens a page in the extension where you choose a new password; saving it signs you in. If you open the link in a different browser, the password still changes and you sign in by hand.
 
 ### Setting up the backend (once, for whoever hosts it)
 
 Accounts live in a [Supabase](https://supabase.com) project. The project URL and its *publishable* key are in `shared.js` (`SB_URL`, `SB_KEY`). The publishable key is meant to be public: row-level security lets each signed-in user read and write only their own row. Run [`supabase.sql`](supabase.sql) once in the project's SQL Editor to create the `bookmarker_data` table and its policies. Never put the `service_role` or secret key in the extension.
 
-So the confirmation email comes back to the extension, add `chrome-extension://dahemekchifjfjfbccdkpagnfdgebdbl/**` under **Authentication → URL Configuration → Redirect URLs** (the `key` in manifest.json keeps this ID the same everywhere). Without it, Supabase sends people to the project's Site URL instead; their email is still confirmed and they can sign in by hand. The link only signs someone in on the browser that started that sign-up.
+So the confirmation and password-reset emails come back to the extension, add `chrome-extension://dahemekchifjfjfbccdkpagnfdgebdbl/**` under **Authentication → URL Configuration → Redirect URLs** (the `key` in manifest.json keeps this ID the same everywhere). Without it, Supabase sends people to the project's Site URL instead; their email is still confirmed and they can sign in by hand. The link only signs someone in on the browser that started that sign-up.
 
 ## Files
 
@@ -87,6 +88,6 @@ So the confirmation email comes back to the extension, add `chrome-extension://d
 | `bookmarks.html/js` | Bookmarks page: folders, search, rename/delete, undo |
 | `home.js` | Home tab: slideshow and clocks |
 | `shared.js` | Import/merge, sync merge, site icons, export, Supabase sign-in |
-| `auth.html/js` | Where the email confirmation link lands; signs you in |
+| `auth.html/js` | Where the email links land: confirms sign-up or sets a new password, then signs you in |
 | `background.js` | Import on install, auto-backup, keeps the bookmarks tab pinned |
 | `icons/make_icons.py` | Regenerates the toolbar icons (needs Pillow) |

@@ -486,6 +486,8 @@
     .home-settings .link:hover { text-decoration: underline; }
     .sync-buttons { display: flex; gap: 8px; justify-content: flex-end; }
     .acct-fields { display: grid; gap: 10px; }
+    .link-btn { justify-self: start; margin-top: -4px; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--accent); cursor: pointer; }
+    .link-btn:hover { text-decoration: underline; }
     .sync-panel [hidden], .sync-panel .hint:empty { display: none; }
     .sync-panel.busy button { pointer-events: none; opacity: .6; }
     .btn.on .i { color: #22c55e !important; }
@@ -585,6 +587,7 @@
       <label>Password <span class="opt">at least 6 characters</span>
         <input id="acctPassword" type="password" autocomplete="current-password" minlength="6" required>
       </label>
+      <button class="link-btn" type="button" id="forgot">Forgot password?</button>
     </div>
     <p class="hint" id="syncState"></p>
     <p class="note" id="syncNote"></p>
