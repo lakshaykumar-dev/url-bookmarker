@@ -384,10 +384,13 @@ const idb = (mode, fn) => new Promise((resolve, reject) => {
   };
 });
 const folderState = { dir: null, at: null, error: '' };
+// Chrome's permission check on a saved folder can throw or never answer (seen after updates and
+// restarts). Give up after 2 s and treat it as "needs your OK", so the panel and button still work.
+const permission = dir => Promise.race([dir.queryPermission({ mode: 'readwrite' }), new Promise(r => setTimeout(r, 2000, 'prompt'))]).catch(() => 'prompt');
 async function showFolder() {
   const { dir, at, error } = folderState;
-  const allowed = dir && await dir.queryPermission({ mode: 'readwrite' }) === 'granted';
-  $('folderState').textContent = !dir ? 'Not set. Pick the extension folder (bookmark-extension) to keep a backup there too.'
+  const allowed = !!dir && await permission(dir) === 'granted';
+  $('folderState').textContent = !dir ? `Not set${error ? ` (${error})` : ''}. Pick the extension folder (bookmark-extension) to keep a backup there too.`
     : error ? `${dir.name}: ${error}`
     : !allowed ? `${dir.name}: paused until you allow the browser to save there.`
     : `Saving to ${dir.name}\\bookmarks.json${at ? `, last at ${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}.`;
@@ -415,9 +418,12 @@ chrome.storage.onChanged.addListener((c, area) => {
 $('folderBtn').onclick = async () => {
   try {
     const { dir } = folderState;
-    if (dir && await dir.queryPermission({ mode: 'readwrite' }) !== 'granted') {
-      await dir.requestPermission({ mode: 'readwrite' });
-      return writeFolderBackup();
+    // Saved folder waiting for your OK: ask for it. If Chrome can't (the folder moved, the
+    // permission broke), fall through and pick the folder again.
+    if (dir && await permission(dir) !== 'granted') {
+      const ok = await dir.requestPermission({ mode: 'readwrite' }).catch(() => null);
+      if (ok === 'granted') { folderState.error = ''; return writeFolderBackup(); }
+      if (ok === 'denied') return showFolder(); // you said no
     }
     const pick = await showDirectoryPicker({ id: 'url-bookmarker-backup', mode: 'readwrite' });
     // Catch picking the wrong folder: the extension folder has this extension's manifest.json.
@@ -428,7 +434,10 @@ $('folderBtn').onclick = async () => {
     Object.assign(folderState, { dir: pick, error: '' });
     writeFolderBackup();
   } catch (e) {
-    if (e.name !== 'AbortError') toast(`Couldn't use that folder: ${e.message}`);
+    if (e.name === 'AbortError') return; // you closed the picker
+    folderState.error = `couldn't use that folder (${e.message})`;
+    showFolder();
+    toast(`Couldn't use that folder: ${e.message}`);
   }
 };
 // On load: save once (changes may have come in while this page was closed). If the browser
@@ -437,7 +446,7 @@ idb('readonly', s => s.get('dir')).then(async dir => {
   folderState.dir = dir || null;
   if (await showFolder()) return writeFolderBackup();
   if (dir) toast('Backup to the extension folder is paused.', { label: 'Allow', run: () => $('folderBtn').click() });
-}).catch(console.error);
+}).catch(e => { folderState.error = `couldn't read the saved folder (${e.message})`; showFolder(); });
 
 // After a reinstall the background pulls the Downloads backup back in (see background.js).
 const restoredToast = r => {
