@@ -470,14 +470,26 @@ chrome.storage.onChanged.addListener(c => (c.bookmarks || c.folders || c.todos |
 // ---------- Account and sync (syncing happens in background.js) ----------
 async function showSync() {
   const { account, syncStatus = {} } = await chrome.storage.local.get(['account', 'syncStatus']);
-  const on = !!account, err = syncStatus.error;
+  const on = !!account, err = syncStatus.error, code = !on && pending;
   const time = syncStatus.at && new Date(syncStatus.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  $('signedOut').hidden = $('outButtons').hidden = on;
-  $('inButtons').hidden = !on;
-  $('acctTitle').textContent = on ? 'Your account' : 'Sign in to sync';
+  // Three states: signed out (email + password), waiting for the emailed code, signed in.
+  // Fields in hidden parts are disabled too, so they don't block submitting the form.
+  const show = (id, yes) => { $(id).hidden = !yes; $(id).querySelectorAll('input').forEach(i => (i.disabled = !yes)); };
+  show('signedOut', !on && !code);
+  show('outButtons', !on && !code);
+  show('codeStep', !!code);
+  show('codeButtons', !!code);
+  show('newPwRow', code?.kind === 'reset');
+  show('inButtons', on);
+  $('acctCode').required = !!code;
+  $('acctNewPw').required = code?.kind === 'reset';
+  $('codeOk').textContent = code?.kind === 'reset' ? 'Save password' : 'Confirm';
+  $('acctTitle').textContent = on ? 'Your account' : code ? 'Check your email' : 'Sign in to sync';
   $('acctHint').textContent = on ? `Signed in as ${account.email}. Your links, folders, to-dos and notes sync to your account.`
+    : code?.kind === 'reset' ? `If ${code.email} has an account, we emailed it a code. Enter it and choose a new password.`
+    : code ? `We emailed a code to ${code.email}. Enter it to finish creating your account.`
     : 'Keep your links, folders, to-dos and notes in your account. Sign in on any computer or browser to get them back.';
-  $('syncNote').textContent = err || '';
+  if (!code || err) $('syncNote').textContent = err || '';
   $('syncState').textContent = !on ? '' : time && !err ? `Last synced at ${time}.` : err ? '' : 'Syncing…';
   $('syncBtn').classList.toggle('on', on && !err);
   $('syncBtn').classList.toggle('err', !!err);
@@ -489,6 +501,7 @@ $('syncBtn').onclick = async () => {
   $('syncPanel').hidden = !open;
   if (!open) return;
   await showSync();
+  if (pending && !$('codeStep').hidden) return $('acctCode').focus();
   if ($('signedOut').hidden) return;
   // Start with the email this Chrome profile is signed in with (empty if it isn't).
   const profile = (await chrome.identity?.getProfileUserInfo({ accountStatus: 'ANY' }).catch(() => null))?.email;
@@ -516,35 +529,59 @@ async function useAccount(account) {
   $('acctPassword').value = '';
   syncNow();
 }
+// Creating an account and resetting a password both email a code (Supabase's {{ .Token }}),
+// typed in here. No links, so nothing depends on Supabase's redirect settings.
+let pending = null; // { kind: 'signup' | 'reset', email } while waiting for the code
+const waitForCode = (kind, email) => {
+  pending = { kind, email };
+  $('acctCode').value = $('acctNewPw').value = '';
+  showSync().then(() => $('acctCode').focus());
+};
+const verify = (type, token) => sbFetch('/auth/v1/verify', { method: 'POST', body: { type, email: pending.email, token } });
 $('syncPanel').onsubmit = e => {
   e.preventDefault();
-  accountStep(async () => useAccount(toAccount(await sbFetch('/auth/v1/token?grant_type=password', { method: 'POST', body: credentials() }))));
+  if (!pending) return accountStep(async () => useAccount(toAccount(await sbFetch('/auth/v1/token?grant_type=password', { method: 'POST', body: credentials() }))));
+  accountStep(async () => {
+    const token = $('acctCode').value.trim(), { kind, email } = pending;
+    let s;
+    if (kind === 'signup') {
+      // 'email' is the current type for a sign-up code; older Supabase versions only know 'signup'.
+      s = await verify('email', token).catch(e => verify('signup', token).catch(() => { throw e; }));
+    } else {
+      if ($('acctNewPw').value.length < 6) throw new Error('Choose a new password of at least 6 characters.');
+      s = await verify('recovery', token);
+      await sbFetch('/auth/v1/user', { method: 'PUT', token: s.access_token, body: { password: $('acctNewPw').value } });
+    }
+    pending = null;
+    $('acctCode').value = $('acctNewPw').value = '';
+    await useAccount(toAccount(s));
+    toast(kind === 'reset' ? `Password changed. You're signed in as ${email}.` : `Account created. You're signed in as ${email}.`);
+  });
 };
-// Links in Supabase's emails (confirm sign-up, reset password) come back to auth.html in this
-// extension. Needs chrome-extension://<id>/** in Supabase's Redirect URLs; otherwise they go to
-// the Site URL. The nonce lets auth.html sign you in only on the browser that asked for the email.
-async function emailReturn() {
-  const authNonce = crypto.randomUUID();
-  await chrome.storage.local.set({ authNonce });
-  return encodeURIComponent(chrome.runtime.getURL(`auth.html?n=${authNonce}`));
-}
 $('forgot').onclick = () => {
   if (!$('acctEmail').reportValidity()) return;
   accountStep(async () => {
     const { email } = credentials();
-    await sbFetch(`/auth/v1/recover?redirect_to=${await emailReturn()}`, { method: 'POST', body: { email } });
-    toast(`If ${email} has an account, an email with a reset link is on its way. The link lets you choose a new password.`);
+    await sbFetch('/auth/v1/recover', { method: 'POST', body: { email } });
+    waitForCode('reset', email);
   });
 };
 $('signUp').onclick = () => {
   if (!$('syncPanel').reportValidity()) return;
   accountStep(async () => {
-    const s = await sbFetch(`/auth/v1/signup?redirect_to=${await emailReturn()}`, { method: 'POST', body: credentials() });
+    const s = await sbFetch('/auth/v1/signup', { method: 'POST', body: credentials() });
     if (s?.access_token) return useAccount(toAccount(s)); // email confirmation is off in Supabase
     $('acctPassword').value = '';
-    toast(`Check ${credentials().email} and click "Confirm your mail". That signs you in here.`);
+    waitForCode('signup', credentials().email);
   });
 };
+$('resend').onclick = () => accountStep(async () => {
+  const { kind, email } = pending;
+  if (kind === 'reset') await sbFetch('/auth/v1/recover', { method: 'POST', body: { email } });
+  else await sbFetch('/auth/v1/resend', { method: 'POST', body: { type: 'signup', email } });
+  toast(`New code sent to ${email}.`);
+});
+$('codeBack').onclick = () => { pending = null; $('syncNote').textContent = ''; showSync(); };
 $('signOut').onclick = () => accountStep(async () => {
   const { account } = await chrome.storage.local.get('account');
   await chrome.storage.local.remove(['account', 'syncStatus']);
@@ -552,15 +589,6 @@ $('signOut').onclick = () => accountStep(async () => {
   toast('Signed out. Your links stay in this browser.');
 });
 $('syncNow').onclick = syncNow;
-// auth.html leaves the session here after you confirm your email.
-async function takeConfirmed(account) {
-  if (!account) return;
-  await chrome.storage.local.remove('confirmedSession');
-  await useAccount(account);
-  toast(`You're signed in as ${account.email}.`);
-}
-chrome.storage.local.get('confirmedSession').then(r => takeConfirmed(r.confirmedSession));
-chrome.storage.onChanged.addListener(c => takeConfirmed(c.confirmedSession?.newValue));
 chrome.storage.onChanged.addListener(c => (c.account || c.syncStatus) && showSync());
 document.addEventListener('visibilitychange', () => document.hidden || syncNow());
 showSync();

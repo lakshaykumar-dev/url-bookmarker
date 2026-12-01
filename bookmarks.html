@@ -589,11 +589,24 @@
       </label>
       <button class="link-btn" type="button" id="forgot">Forgot password?</button>
     </div>
+    <div class="acct-fields" id="codeStep" hidden>
+      <label>Code from the email
+        <input id="acctCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" maxlength="10" spellcheck="false">
+      </label>
+      <label id="newPwRow">New password <span class="opt">at least 6 characters</span>
+        <input id="acctNewPw" type="password" autocomplete="new-password" minlength="6">
+      </label>
+      <button class="link-btn" type="button" id="resend">Send a new code</button>
+    </div>
     <p class="hint" id="syncState"></p>
     <p class="note" id="syncNote"></p>
     <div class="sync-buttons" id="outButtons">
       <button class="btn small" type="button" id="signUp">Create account</button>
-      <button class="btn small primary-btn" type="submit">Sign in</button>
+      <button class="btn small primary-btn" type="submit" id="signInBtn">Sign in</button>
+    </div>
+    <div class="sync-buttons" id="codeButtons" hidden>
+      <button class="btn small" type="button" id="codeBack">Back</button>
+      <button class="btn small primary-btn" type="submit" id="codeOk">Confirm</button>
     </div>
     <div class="sync-buttons" id="inButtons" hidden>
       <button class="btn small" type="button" id="signOut">Sign out</button>
