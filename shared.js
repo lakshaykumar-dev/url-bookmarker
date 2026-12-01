@@ -205,6 +205,11 @@ async function sbFetch(path, { method = 'GET', body, token, prefer } = {}) {
   try { json = text ? JSON.parse(text) : null; } catch {}
   if (!r.ok) {
     const missing = json?.code === 'PGRST205' || json?.code === '42P01';
+    const text = json?.msg || json?.error_description || json?.message || '';
+    // Supabase's built-in email sender allows only a few emails an hour per project.
+    if (/rate limit/i.test(text) || r.status === 429) throw Object.assign(new Error(/email/i.test(text)
+      ? 'Too many emails were sent in the last hour. Wait a while and try again (or sign in if you know your password).'
+      : 'Too many tries. Wait a minute and try again.'), { status: r.status });
     throw Object.assign(new Error(missing ? 'The bookmarker_data table is missing. Run supabase.sql in Supabase.'
       : json?.msg || json?.error_description || json?.message || `Supabase error ${r.status}`), { status: r.status });
   }
