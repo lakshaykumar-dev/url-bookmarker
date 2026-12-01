@@ -484,12 +484,16 @@ async function showSync() {
   $('syncBtn').querySelector('span').textContent = on ? 'Sync' : 'Sign in';
   $('syncBtn').title = !on ? 'Sign in to sync' : err ? `Sync problem: ${err}` : time ? `Synced at ${time}` : 'Syncing…';
 }
-$('syncBtn').onclick = () => {
+$('syncBtn').onclick = async () => {
   const open = $('syncPanel').hidden;
   $('syncPanel').hidden = !open;
   if (!open) return;
-  showSync();
-  if (!$('signedOut').hidden) $('acctEmail').focus();
+  await showSync();
+  if ($('signedOut').hidden) return;
+  // Start with the email this Chrome profile is signed in with (empty if it isn't).
+  const profile = (await chrome.identity?.getProfileUserInfo({ accountStatus: 'ANY' }).catch(() => null))?.email;
+  if (profile && !$('acctEmail').value) $('acctEmail').value = profile; // never over what you already typed
+  ($('acctEmail').value ? $('acctPassword') : $('acctEmail')).focus();
 };
 const syncNow = () => chrome.runtime.sendMessage({ sync: true }).catch(() => {});
 // Runs one account request with the buttons disabled; errors show under the form.
