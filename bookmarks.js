@@ -398,7 +398,7 @@ async function writeFolderBackup() {
   try {
     if (!(await showFolder())) return;
     const file = await (await folderState.dir.getFileHandle('bookmarks.json', { create: true })).createWritable();
-    await file.write(await backupJson(true));
+    await file.write(await backupJson());
     await file.close();
     Object.assign(folderState, { at: Date.now(), error: '' });
   } catch (e) {
@@ -408,7 +408,7 @@ async function writeFolderBackup() {
 }
 let folderTimer;
 chrome.storage.onChanged.addListener((c, area) => {
-  if (area !== 'local' || !['bookmarks', 'folders', 'todos', 'notes', 'homeSettings', 'syncSettings'].some(k => c[k])) return;
+  if (area !== 'local' || !['bookmarks', 'folders', 'todos', 'notes', 'homeSettings'].some(k => c[k])) return;
   clearTimeout(folderTimer);
   folderTimer = setTimeout(writeFolderBackup, 1500);
 });
@@ -442,8 +442,8 @@ idb('readonly', s => s.get('dir')).then(async dir => {
 // After a reinstall the background pulls the Downloads backup back in (see background.js).
 const restoredToast = r => {
   if (!r) return;
-  const { added = r, sync } = typeof r === 'object' ? r : {};
-  toast(`Restored ${plural(added, 'item')} from your backup in Downloads. ${sync ? 'Sync is back on.' : 'Paste your GitHub token in Sync to sync again.'}`);
+  const { added = r } = typeof r === 'object' ? r : {};
+  toast(`Restored ${plural(added, 'item')} from your backup in Downloads. Sign in under Sync to sync again.`);
   chrome.storage.local.remove('restoredNotice');
 };
 chrome.storage.local.get('restoredNotice').then(r => restoredToast(r.restoredNotice));
@@ -467,46 +467,77 @@ chrome.storage.local.get('updateInfo').then(r => showUpdate(r.updateInfo));
 chrome.storage.onChanged.addListener(c => c.updateInfo && showUpdate(c.updateInfo.newValue));
 chrome.storage.onChanged.addListener(c => (c.bookmarks || c.folders || c.todos || c.notes) && load());
 
-// ---------- Sync (the work happens in background.js) ----------
+// ---------- Account and sync (syncing happens in background.js) ----------
 async function showSync() {
-  const { syncSettings, syncStatus = {} } = await chrome.storage.local.get(['syncSettings', 'syncStatus']);
-  const on = !!syncSettings?.token, err = on && syncStatus.error;
+  const { account, syncStatus = {} } = await chrome.storage.local.get(['account', 'syncStatus']);
+  const on = !!account, err = syncStatus.error;
   const time = syncStatus.at && new Date(syncStatus.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  $('syncOff').hidden = !on;
+  $('signedOut').hidden = $('outButtons').hidden = on;
+  $('inButtons').hidden = !on;
+  $('acctTitle').textContent = on ? 'Your account' : 'Sign in to sync';
+  $('acctHint').textContent = on ? `Signed in as ${account.email}. Your links, folders, to-dos and notes sync to your account.`
+    : 'Keep your links, folders, to-dos and notes in your account. Sign in on any computer or browser to get them back.';
   $('syncNote').textContent = err || '';
-  $('syncState').textContent = !on ? 'Sync is off.' : time ? `Last synced at ${time}.` : 'Syncing…';
+  $('syncState').textContent = !on ? '' : time && !err ? `Last synced at ${time}.` : err ? '' : 'Syncing…';
   $('syncBtn').classList.toggle('on', on && !err);
   $('syncBtn').classList.toggle('err', !!err);
-  $('syncBtn').title = !on ? 'Sync is off' : err ? `Sync problem: ${err}` : time ? `Synced at ${time}` : 'Syncing…';
+  $('syncBtn').querySelector('span').textContent = on ? 'Sync' : 'Sign in';
+  $('syncBtn').title = !on ? 'Sign in to sync' : err ? `Sync problem: ${err}` : time ? `Synced at ${time}` : 'Syncing…';
 }
-$('syncBtn').onclick = async () => {
+$('syncBtn').onclick = () => {
   const open = $('syncPanel').hidden;
   $('syncPanel').hidden = !open;
   if (!open) return;
-  $('syncToken').value = (await chrome.storage.local.get('syncSettings')).syncSettings?.token || '';
   showSync();
-  $('syncToken').focus();
+  if (!$('signedOut').hidden) $('acctEmail').focus();
 };
-$('syncPanel').onsubmit = async e => {
+const syncNow = () => chrome.runtime.sendMessage({ sync: true }).catch(() => {});
+// Runs one account request with the buttons disabled; errors show under the form.
+async function accountStep(fn) {
+  $('syncNote').textContent = '';
+  $('syncPanel').classList.add('busy');
+  try { await fn(); } catch (e) { $('syncNote').textContent = e.message === 'Failed to fetch' ? "Couldn't reach the server. Check your connection." : e.message; }
+  finally { $('syncPanel').classList.remove('busy'); }
+}
+const credentials = () => ({ email: $('acctEmail').value.trim(), password: $('acctPassword').value });
+async function useAccount(account) {
+  // Someone else was signed in here before: their links are safe in their account, so start
+  // from this account's copy instead of mixing the two. (Writing syncStamps in the same call
+  // keeps background.js from treating this as deletes.) First sign-in ever: your links upload.
+  const { lastUserId } = await chrome.storage.local.get('lastUserId');
+  if (lastUserId && lastUserId !== account.userId) {
+    await chrome.storage.local.set({ bookmarks: [], folders: [], todos: [], notes: [], syncStamps: {} });
+  }
+  await chrome.storage.local.set({ account, lastUserId: account.userId, syncStatus: {} });
+  $('acctPassword').value = '';
+  syncNow();
+}
+$('syncPanel').onsubmit = e => {
   e.preventDefault();
-  const token = $('syncToken').value.trim();
-  if (!token) return ($('syncNote').textContent = 'Paste a GitHub token first.');
-  const { syncSettings } = await chrome.storage.local.get('syncSettings');
-  const gistId = syncSettings?.token === token ? syncSettings.gistId : undefined; // new token: find the Gist again
-  await chrome.storage.local.set({ syncSettings: { token, gistId }, syncStatus: {}, syncDisabled: false });
-  chrome.runtime.sendMessage({ sync: true }).catch(() => {});
+  accountStep(async () => useAccount(toAccount(await sbFetch('/auth/v1/token?grant_type=password', { method: 'POST', body: credentials() }))));
 };
-$('syncOff').onclick = async () => {
-  await chrome.storage.local.remove(['syncSettings', 'syncStatus']);
-  await chrome.storage.local.set({ syncDisabled: true }); // don't pick the token up again from browser sync
-  $('syncToken').value = '';
-  toast('Sync turned off on this PC. Your links stay here.');
+$('signUp').onclick = () => {
+  if (!$('syncPanel').reportValidity()) return;
+  accountStep(async () => {
+    const s = await sbFetch('/auth/v1/signup', { method: 'POST', body: credentials() });
+    if (s?.access_token) return useAccount(toAccount(s));
+    // Email confirmation is on in Supabase: no session until the link in the email is clicked.
+    $('syncNote').textContent = '';
+    toast(`Check ${credentials().email} for a confirmation link, then sign in here.`);
+  });
 };
-chrome.storage.onChanged.addListener(c => (c.syncSettings || c.syncStatus) && showSync());
-document.addEventListener('visibilitychange', () => document.hidden || chrome.runtime.sendMessage({ sync: true }).catch(() => {}));
+$('signOut').onclick = () => accountStep(async () => {
+  const { account } = await chrome.storage.local.get('account');
+  await chrome.storage.local.remove(['account', 'syncStatus']);
+  sbFetch('/auth/v1/logout', { method: 'POST', token: account?.access }).catch(() => {}); // ends the session on the server too
+  toast('Signed out. Your links stay in this browser.');
+});
+$('syncNow').onclick = syncNow;
+chrome.storage.onChanged.addListener(c => (c.account || c.syncStatus) && showSync());
+document.addEventListener('visibilitychange', () => document.hidden || syncNow());
 showSync();
 
-// ---------- To-do (synced with the Gist like bookmarks) ----------
+// ---------- To-do (synced like bookmarks) ----------
 const saveTodos = todos => chrome.storage.local.set({ todos }); // onChanged re-renders
 
 function renderTodos() {
@@ -539,7 +570,7 @@ $('todoClear').onclick = async () => {
   toast('Finished tasks cleared', { label: 'Undo', run: () => chrome.storage.local.set(before) });
 };
 
-// ---------- Notes (synced with the Gist like bookmarks) ----------
+// ---------- Notes (synced like bookmarks) ----------
 // A note is a document with tabs, like OneNote: {id, title, tabs: [{id, title, html, body}], body, updated}.
 // Each tab has its own page: html is the formatted text, body the same as plain text. The note's
 // body is all tabs' text, for the list preview. Notes from before tabs have only html/body:
@@ -582,7 +613,7 @@ const when = iso => {
 };
 const textToHtml = s => (s || '').split('\n').map(l => `<div>${el('div', { textContent: l }).innerHTML || '<br>'}</div>`).join('');
 
-// Keep only simple formatting. Notes come from the Gist and from pasted web pages, so drop
+// Keep only simple formatting. Notes come from sync and from pasted web pages, so drop
 // scripts, styles, colours, images and every attribute except links and checklist ticks.
 const NOTE_TAGS = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'H1', 'H2', 'H3', 'P', 'DIV', 'BR', 'UL', 'OL', 'LI', 'A', 'BLOCKQUOTE', 'CODE', 'PRE']);
 const DROP_WITH_CONTENT = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH', 'HEAD', 'TITLE', 'META', 'LINK']);

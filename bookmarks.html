@@ -485,6 +485,9 @@
     .home-settings .link { color: var(--accent); text-decoration: none; }
     .home-settings .link:hover { text-decoration: underline; }
     .sync-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+    .acct-fields { display: grid; gap: 10px; }
+    .sync-panel [hidden], .sync-panel .hint:empty { display: none; }
+    .sync-panel.busy button { pointer-events: none; opacity: .6; }
     .btn.on .i { color: #22c55e !important; }
     .btn.err .i { color: var(--danger) !important; }
     .primary-btn { justify-content: center; background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -575,17 +578,23 @@
     </div>
   </header>
   <form class="home-settings sync-panel" id="syncPanel" hidden>
-    <strong>Sync with GitHub</strong>
-    <p class="hint">Keeps Chrome, Edge and your other computers in step through a secret Gist in your GitHub account. Paste the same token in each browser.</p>
-    <label>GitHub token <span class="opt">needs only the gist permission</span>
-      <input id="syncToken" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_…">
-    </label>
-    <a class="hint link" href="https://github.com/settings/tokens/new?scopes=gist&amp;description=URL%20Bookmarker%20sync" target="_blank" rel="noopener">Create a token on GitHub</a>
+    <strong id="acctTitle">Sign in to sync</strong>
+    <p class="hint" id="acctHint"></p>
+    <div class="acct-fields" id="signedOut">
+      <label>Email <input id="acctEmail" type="email" autocomplete="username" spellcheck="false" required></label>
+      <label>Password <span class="opt">at least 6 characters</span>
+        <input id="acctPassword" type="password" autocomplete="current-password" minlength="6" required>
+      </label>
+    </div>
     <p class="hint" id="syncState"></p>
     <p class="note" id="syncNote"></p>
-    <div class="sync-buttons">
-      <button class="btn small" type="button" id="syncOff">Turn off</button>
-      <button class="btn small primary-btn" type="submit">Save and sync</button>
+    <div class="sync-buttons" id="outButtons">
+      <button class="btn small" type="button" id="signUp">Create account</button>
+      <button class="btn small primary-btn" type="submit">Sign in</button>
+    </div>
+    <div class="sync-buttons" id="inButtons" hidden>
+      <button class="btn small" type="button" id="signOut">Sign out</button>
+      <button class="btn small primary-btn" type="button" id="syncNow">Sync now</button>
     </div>
     <div class="backup-folder">
       <strong>Backup folder</strong>

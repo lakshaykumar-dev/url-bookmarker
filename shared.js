@@ -90,7 +90,7 @@ const fKey = f => `f:${f}`;
 const tKey = t => `t:${t.id}`; // to-do items
 const nKey = n => `n:${n.id}`; // notes
 
-// a = this browser, b = the Gist. Each is {bookmarks, folders, todos, notes, stamps}. Newest stamp wins,
+// a = this browser, b = your account's copy. Each is {bookmarks, folders, todos, notes, stamps}. Newest stamp wins,
 // for edits too (a to-do ticked in Edge shows ticked in Chrome).
 // Items with no stamp (saved before sync existed) count as added at time 0.
 function mergeSync(a, b) {
@@ -113,15 +113,15 @@ function mergeSync(a, b) {
   const [ownN, freshN] = pick(a.notes, b.notes, nKey);
   const bookmarks = [...freshB, ...ownB]; // links from the other browser go on top, like a new save
   const folders = [...ownF, ...freshF];
-  // Folder order: whoever reordered last wins (stamp 'o:folders'). On a tie the Gist's order wins,
+  // Folder order: whoever reordered last wins (stamp 'o:folders'). On a tie the account's order wins,
   // so two browsers that disagree always settle on one order. Folders it doesn't know go last.
   if ((sb['o:folders']?.t ?? 0) >= (sa['o:folders']?.t ?? 0)) {
     const rank = new Map((b.folders || []).map((f, i) => [f, i]));
     folders.sort((x, y) => (rank.get(x) ?? Infinity) - (rank.get(y) ?? Infinity));
   }
   for (const x of bookmarks) if (!folders.includes(x.folder || 'Unsorted')) folders.push(x.folder || 'Unsorted');
-  // Home settings that follow you (greeting name, world clocks): newest wins, Gist wins a tie.
-  // An old Gist without the setting keeps yours.
+  // Home settings that follow you (greeting name, world clocks): newest wins, the account wins a tie.
+  // An old copy without the setting keeps yours.
   const setting = k => (b[k] !== undefined && (sb[`p:${k}`]?.t ?? 0) >= (sa[`p:${k}`]?.t ?? 0) ? b[k] : a[k]);
   return { name: setting('name') || '', zones: setting('zones'), bookmarks, folders, todos: [...freshT, ...ownT], notes: [...freshN, ...ownN], stamps: Object.fromEntries(Object.entries(stamps).sort(([x], [y]) => (x < y ? -1 : 1))) };
 }
@@ -181,15 +181,37 @@ function siteIcon(url, className = 'icon', knownIcon) {
   return img;
 }
 
-// Same file for the automatic backup and Export; Import reads it back.
-// withToken: only the automatic backup in Downloads carries the GitHub token, so a reinstall can turn
-// sync back on. Export leaves it out, because that's the file you'd share.
-async function backupJson(withToken = false) {
-  const { bookmarks = [], folders = [], todos = [], notes = [], homeSettings = {}, syncSettings } = await chrome.storage.local.get(['bookmarks', 'folders', 'todos', 'notes', 'homeSettings', 'syncSettings']);
+// Same file for the automatic backups and Export; Import reads it back. No sign-in details in it.
+async function backupJson() {
+  const { bookmarks = [], folders = [], todos = [], notes = [], homeSettings = {} } = await chrome.storage.local.get(['bookmarks', 'folders', 'todos', 'notes', 'homeSettings']);
   const home = { name: homeSettings.name || '', ...(homeSettings.zones && { zones: homeSettings.zones }) }; // greeting + clocks
-  const sync = withToken && syncSettings?.token ? { sync: { token: syncSettings.token, gistId: syncSettings.gistId } } : {};
-  return JSON.stringify({ folders, bookmarks, todos, notes, home, ...sync }, null, 2);
+  return JSON.stringify({ folders, bookmarks, todos, notes, home }, null, 2);
 }
+
+// ---------- Account (Supabase) ----------
+// Sign in with email and password; everything syncs to your row in the bookmarker_data table.
+// The publishable key is public by design: row-level security (supabase.sql) lets each signed-in
+// user read and write only their own row.
+const SB_URL = 'https://azqdascrydzcxwmnmnfm.supabase.co';
+const SB_KEY = 'sb_publishable_UAdy4NL_etXvTxDEAYE5uA_6EoJR-9R';
+async function sbFetch(path, { method = 'GET', body, token, prefer } = {}) {
+  const r = await fetch(SB_URL + path, {
+    method,
+    headers: { apikey: SB_KEY, 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }), ...(prefer && { Prefer: prefer }) },
+    body: body && JSON.stringify(body),
+  });
+  const text = await r.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch {}
+  if (!r.ok) {
+    const missing = json?.code === 'PGRST205' || json?.code === '42P01';
+    throw Object.assign(new Error(missing ? 'The bookmarker_data table is missing. Run supabase.sql in Supabase.'
+      : json?.msg || json?.error_description || json?.message || `Supabase error ${r.status}`), { status: r.status });
+  }
+  return json;
+}
+// A Supabase session -> what we keep in chrome.storage.local `account`.
+const toAccount = s => ({ email: s.user.email, userId: s.user.id, access: s.access_token, refresh: s.refresh_token, expires: Date.now() + s.expires_in * 1000 });
 
 async function exportJson() {
   const a = document.createElement('a');

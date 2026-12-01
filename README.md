@@ -1,6 +1,6 @@
 # URL Bookmarker
 
-A Chrome extension (Manifest V3) that gives you one page for everything you keep: links saved into folders, a Home screen with a photo slideshow, clocks and your most-used sites, a to-do list, and notes with tabs. It all syncs between Chrome, Edge and your other computers through a secret GitHub Gist.
+A Chrome extension (Manifest V3) that gives you one page for everything you keep: links saved into folders, a Home screen with a photo slideshow, clocks and your most-used sites, a to-do list, and notes with tabs. Sign in with your email and password, and it all syncs to your account: sign in on any computer or browser and everything is there.
 
 *Developed by Lakshay.*
 
@@ -28,7 +28,7 @@ The screenshots use made-up sample data.
 
 ![Notes with tabs](screenshots/notes.png)
 
-**Sync:** paste a GitHub token once per browser, and pick a backup folder.
+**Sign in:** create an account or sign in with your email and password, and pick a backup folder.
 
 ![Sync panel](screenshots/sync.png)
 
@@ -57,21 +57,25 @@ The screenshots use made-up sample data.
 
 ## Backups
 
-- Every change is saved as `bookmarks.json` (links, folders, to-dos, notes, greeting name, clocks and the GitHub token) in two places:
+- Every change is saved as `bookmarks.json` (links, folders, to-dos, notes, greeting name and clocks) in two places:
   - **This extension's folder**, once you pick it: **Sync → Backup folder → Choose folder**, then select the extension's folder. Browsers only let an extension write outside Downloads to a folder you picked, and they may ask again after a restart. The page then shows "Backup to the extension folder is paused"; click **Allow**. The file is git-ignored.
   - **Downloads/URL Bookmarker/**, always, as a fallback.
-  **Export** saves the same data without the token, because that's the file you might share.
-- **Reinstalled?** On first start the extension reads both backups back in by itself, before any new backup overwrites them. Nothing is replaced; missing items are added. The token comes back too, so sync turns itself on again. After a reinstall, pick the backup folder once more. Reading Downloads needs "Allow access to file URLs", which is on by default for an unpacked extension.
+  **Export** saves the same file. Backups never contain your password or sign-in session.
+- **Reinstalled?** On first start the extension reads both backups back in by itself, before any new backup overwrites them. Nothing is replaced; missing items are added. Sign in again to sync. After a reinstall, pick the backup folder once more. Reading Downloads needs "Allow access to file URLs", which is on by default for an unpacked extension.
 - The backups are read only on a fresh install, never later. Chrome and Edge both write them, so reading them again would bring back links the other browser deleted.
-- Anyone who can open these folders can read the token, so give it only the `gist` permission. Turning sync off removes the token from the backups.
 
-## Sync between browsers
+## Sync with your account
 
-Click **Sync** on the bookmarks page and paste a GitHub token that has only the `gist` permission. Do the same in each browser (Chrome, Edge, another PC) with the same token. Links are kept in a secret Gist named `url-bookmarker.json`. Each browser syncs every minute and right after a change. Deletes, folder renames, the To-do list, Notes, your Home greeting name and world clocks sync too.
+Click **Sign in** on the bookmarks page, enter an email and a password (at least 6 characters) and click **Create account**. If Supabase asks you to confirm your email, click the link in the email, then come back and click **Sign in**. Your links, folders, to-dos, notes, Home greeting name and world clocks upload to your account.
 
-You paste the token once per browser account: it is also kept in the browser's own sync (your Google account in Chrome, Microsoft account in Edge), so another PC signed in to the same account turns sync on by itself within a minute or two. The `key` in manifest.json fixes the extension ID (`dahemekchifjfjfbccdkpagnfdgebdbl`) in every browser and folder, so this works wherever you clone it. Removing the extension deletes its copy of the token from browser sync too; reloading it is fine. **Turn off** only turns sync off on that PC.
+On another computer or browser, install the extension and sign in with the same email and password: everything comes down within a few seconds. Each browser syncs every minute and right after a change; deletes, renames and folder order sync too.
 
-Every change is also backed up to `Downloads/URL Bookmarker/bookmarks.json`.
+- **Sign out** keeps your links in that browser. If someone else then signs in there, they start from their own account; your links stay safe in yours.
+- If the session ends (for example you changed your password), the panel says so; sign in again.
+
+### Setting up the backend (once, for whoever hosts it)
+
+Accounts live in a [Supabase](https://supabase.com) project. The project URL and its *publishable* key are in `shared.js` (`SB_URL`, `SB_KEY`). The publishable key is meant to be public: row-level security lets each signed-in user read and write only their own row. Run [`supabase.sql`](supabase.sql) once in the project's SQL Editor to create the `bookmarker_data` table and its policies. Never put the `service_role` or secret key in the extension.
 
 ## Files
 
@@ -80,6 +84,6 @@ Every change is also backed up to `Downloads/URL Bookmarker/bookmarks.json`.
 | `popup.html/js` | Save the current tab into a folder |
 | `bookmarks.html/js` | Bookmarks page: folders, search, rename/delete, undo |
 | `home.js` | Home tab: slideshow and clocks |
-| `shared.js` | Import/merge, site icons, export |
+| `shared.js` | Import/merge, sync merge, site icons, export, Supabase sign-in |
 | `background.js` | Import on install, auto-backup, keeps the bookmarks tab pinned |
 | `icons/make_icons.py` | Regenerates the toolbar icons (needs Pillow) |

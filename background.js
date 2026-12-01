@@ -2,7 +2,9 @@ importScripts('shared.js');
 
 // 1) On install / reload. (bookmarks.json in this folder is read by the restore below.)
 chrome.runtime.onInstalled.addListener(async () => {
-  await chrome.storage.local.remove(['reopenPage', 'seedText']); // old keys, no longer used
+  // Old keys, no longer used. The GitHub Gist sync was replaced by sign-in: drop its token everywhere.
+  await chrome.storage.local.remove(['reopenPage', 'seedText', 'syncSettings', 'syncDisabled']);
+  chrome.storage.sync.remove('ghToken').catch(() => {});
   ensurePage();
 });
 
@@ -66,7 +68,7 @@ let timer;
 const backupIds = new Set();
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || (!changes.bookmarks && !changes.folders && !changes.todos && !changes.notes && !changes.homeSettings && !changes.syncSettings)) return;
+  if (area !== 'local' || (!changes.bookmarks && !changes.folders && !changes.todos && !changes.notes && !changes.homeSettings)) return;
   clearTimeout(timer);
   timer = setTimeout(backup, 1000);
 });
@@ -81,7 +83,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 const restoring = (async () => {
   const { restoreChecked } = await chrome.storage.local.get('restoreChecked');
   if (restoreChecked) return;
-  let added = 0, token = null;
+  let added = 0;
   const sources = [
     () => chrome.runtime.getURL('bookmarks.json'),
     async () => {
@@ -96,18 +98,12 @@ const restoring = (async () => {
       const data = res?.ok && JSON.parse(await res.text());
       if (!data) continue;
       added += await mergeBookmarks(data);
-      const { homeSettings = {}, syncSettings } = await chrome.storage.local.get(['homeSettings', 'syncSettings']);
+      const { homeSettings = {} } = await chrome.storage.local.get('homeSettings');
       if (data.home && !homeSettings.name && !homeSettings.zones) await chrome.storage.local.set({ homeSettings: { ...homeSettings, ...data.home } });
-      // The token too, so sync turns itself back on.
-      if (typeof data.sync?.token === 'string' && !syncSettings?.token) {
-        token = data.sync.token;
-        await chrome.storage.local.set({ syncSettings: { token, gistId: data.sync.gistId }, syncDisabled: false });
-      }
     } catch (e) { console.error('Restore from backup failed', e); }
   }
-  if (added || token) await chrome.storage.local.set({ restoredNotice: { added, sync: !!token } }); // the bookmarks page shows a toast
+  if (added) await chrome.storage.local.set({ restoredNotice: { added } }); // the bookmarks page shows a toast
   await chrome.storage.local.set({ restoreChecked: true });
-  if (token) queue(sync);
 })();
 
 // Extensions can't ask where Downloads is, so save a tiny file next to the backup, read its
@@ -128,7 +124,7 @@ async function downloadsFolder() {
 
 async function backup() {
   await restoring; // never overwrite the old backup before it was read back
-  const json = await backupJson(true);
+  const json = await backupJson();
   // ponytail: hides Chrome's download bubble only while our backup is saving.
   await chrome.downloads.setUiOptions({ enabled: false });
   try {
@@ -144,8 +140,7 @@ async function backup() {
   }
 }
 
-// 4) Sync through a secret GitHub Gist, so Chrome, Edge and other PCs share one list.
-const GIST_FILE = 'url-bookmarker.json';
+// 4) Sync through your account (Supabase), so every browser and PC you sign in on shares one list.
 let chain = Promise.resolve(); // stamping and syncing run one at a time
 const queue = fn => (chain = chain.then(fn).catch(console.error));
 
@@ -182,47 +177,27 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 let syncTimer;
 
-// The token also goes into the browser's own profile sync (chrome.storage.sync), so a new PC
-// signed in to the same Google (Chrome) or Microsoft (Edge) account picks it up by itself.
-// Only works where this extension has the same ID, see README.
-// "Turn off" only turns it off on this PC (syncDisabled); other PCs keep syncing.
+// Signed in (chrome.storage.local `account`): read your row, merge, write it back if it changed.
 async function sync() {
-  let { syncSettings: s, syncStatus = {}, syncDisabled } = await chrome.storage.local.get(['syncSettings', 'syncStatus', 'syncDisabled']);
-  const { ghToken } = await chrome.storage.sync.get('ghToken').catch(() => ({}));
-  if (!s?.token) {
-    if (!ghToken || syncDisabled) return;
-    s = { token: ghToken };
-    await chrome.storage.local.set({ syncSettings: s }); // new PC: sync turns itself on
-  } else if (ghToken !== s.token) {
-    chrome.storage.sync.set({ ghToken: s.token }).catch(console.error);
-  }
-  const gh = async (path, method = 'GET', body) => {
-    const r = await fetch('https://api.github.com' + path, {
-      method,
-      headers: { Authorization: `Bearer ${s.token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
-      body: body && JSON.stringify(body),
-    });
-    if (!r.ok) throw Object.assign(new Error(
-      r.status === 401 ? 'GitHub rejected the token. Check it and save again.'
-        : r.status === 403 || r.status === 404 && !path.startsWith('/gists/') ? 'The token needs the "gist" permission.'
-        : `GitHub error ${r.status}`), { status: r.status });
-    return r.json();
-  };
+  let { account: a, syncStatus = {} } = await chrome.storage.local.get(['account', 'syncStatus']);
+  if (!a) return;
   try {
-    let gistId = s.gistId, remote = { bookmarks: [], folders: [], todos: [], notes: [], stamps: {} };
-    // Second browser: find the Gist the first one made, so only the token has to be pasted.
-    if (!gistId) gistId = (await gh('/gists?per_page=100')).find(g => g.files[GIST_FILE])?.id;
-    if (gistId) {
+    if (Date.now() > a.expires - 60e3) { // access tokens last an hour: refresh first
       try {
-        const f = (await gh(`/gists/${gistId}`)).files[GIST_FILE];
-        const got = f && JSON.parse(f.truncated ? await (await fetch(f.raw_url)).text() : f.content);
-        if (got) for (const k of Object.keys(got)) if (got[k] != null) remote[k] = got[k];
-        for (const k of ['bookmarks', 'folders', 'todos', 'notes']) if (!Array.isArray(remote[k])) remote[k] = [];
+        a = toAccount(await sbFetch('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: a.refresh } }));
       } catch (e) {
-        if (e.status !== 404) throw e;
-        gistId = null; // Gist was deleted: make a new one
+        if (e.status !== 400 && e.status !== 401) throw e;
+        await chrome.storage.local.remove('account'); // the session ended (password changed, signed out elsewhere)
+        return chrome.storage.local.set({ syncStatus: { error: 'You were signed out. Sign in again to sync.' } });
       }
+      if (!(await chrome.storage.local.get('account')).account) return; // signed out meanwhile
+      await chrome.storage.local.set({ account: a });
     }
+    const rows = await sbFetch('/rest/v1/bookmarker_data?select=data', { token: a.access });
+    const remote = { bookmarks: [], folders: [], todos: [], notes: [], stamps: {} };
+    const got = rows?.[0]?.data;
+    if (got) for (const k of Object.keys(got)) if (got[k] != null) remote[k] = got[k];
+    for (const k of ['bookmarks', 'folders', 'todos', 'notes']) if (!Array.isArray(remote[k])) remote[k] = [];
     const local = await chrome.storage.local.get(['bookmarks', 'folders', 'todos', 'notes', 'syncStamps', 'homeSettings']);
     const mine = { name: local.homeSettings?.name || '', zones: local.homeSettings?.zones, bookmarks: local.bookmarks || [], folders: local.folders || [], todos: local.todos || [], notes: local.notes || [], stamps: local.syncStamps || {} };
     const merged = mergeSync(mine, remote);
@@ -231,15 +206,14 @@ async function sync() {
       await chrome.storage.local.set({ bookmarks: merged.bookmarks, folders: merged.folders, todos: merged.todos, notes: merged.notes, syncStamps: merged.stamps,
         homeSettings: { ...local.homeSettings, name: merged.name, ...(merged.zones && { zones: merged.zones }) } });
     }
-    const content = JSON.stringify(merged);
-    if (!gistId) {
-      gistId = (await gh('/gists', 'POST', { description: 'URL Bookmarker sync', public: false, files: { [GIST_FILE]: { content } } })).id;
-    } else if (syncFingerprint(merged) !== syncFingerprint(remote)) {
-      await gh(`/gists/${gistId}`, 'PATCH', { files: { [GIST_FILE]: { content } } });
+    // ponytail: two browsers writing in the same second: the later write wins and the other's change comes back on its next sync.
+    if (!got || syncFingerprint(merged) !== syncFingerprint(remote)) {
+      await sbFetch('/rest/v1/bookmarker_data', { method: 'POST', token: a.access, prefer: 'resolution=merge-duplicates,return=minimal',
+        body: { user_id: a.userId, data: merged, updated_at: new Date().toISOString() } });
     }
-    if (gistId !== s.gistId) await chrome.storage.local.set({ syncSettings: { ...s, gistId } });
     await chrome.storage.local.set({ syncStatus: { at: Date.now() } });
   } catch (e) {
+    if (e.status === 401) await chrome.storage.local.set({ account: { ...a, expires: 0 } }); // refresh on the next try
     await chrome.storage.local.set({ syncStatus: { at: syncStatus.at, error: e.message || 'Sync failed. Check your connection.' } });
   }
 }
