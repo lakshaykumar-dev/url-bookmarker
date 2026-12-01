@@ -589,6 +589,12 @@ $('signOut').onclick = () => accountStep(async () => {
   toast('Signed out. Your links stay in this browser.');
 });
 $('syncNow').onclick = syncNow;
+// Clicking anywhere outside a panel, or pressing Esc, closes it. (Its own button already toggles it.)
+const panels = [['syncPanel', 'syncBtn'], ['homeSettings', 'homeSettingsBtn']];
+document.addEventListener('pointerdown', e => {
+  for (const [panel, btn] of panels) if (!$(panel).hidden && !$(panel).contains(e.target) && !$(btn).contains(e.target)) $(panel).hidden = true;
+});
+document.addEventListener('keydown', e => e.key === 'Escape' && panels.forEach(([panel]) => ($(panel).hidden = true)));
 chrome.storage.onChanged.addListener(c => (c.account || c.syncStatus) && showSync());
 document.addEventListener('visibilitychange', () => document.hidden || syncNow());
 showSync();
