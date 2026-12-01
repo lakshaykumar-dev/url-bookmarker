@@ -392,9 +392,9 @@ async function showFolder() {
   const allowed = !!dir && await permission(dir) === 'granted';
   $('folderState').textContent = !dir ? `Not set${error ? ` (${error})` : ''}. Pick the extension folder (bookmark-extension) to keep a backup there too.`
     : error ? `${dir.name}: ${error}`
-    : !allowed ? `${dir.name}: paused until you allow the browser to save there.`
+    : !allowed ? `${dir.name}: paused. Click "Pick folder again" and select it to keep saving there.`
     : `Saving to ${dir.name}\\bookmarks.json${at ? `, last at ${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}.`;
-  $('folderBtn').textContent = dir && !allowed ? 'Allow' : dir ? 'Change folder' : 'Choose folder';
+  $('folderBtn').textContent = dir && !allowed ? 'Pick folder again' : dir ? 'Change folder' : 'Choose folder';
   return allowed;
 }
 async function writeFolderBackup() {
@@ -417,15 +417,10 @@ chrome.storage.onChanged.addListener((c, area) => {
 });
 $('folderBtn').onclick = async () => {
   try {
-    const { dir } = folderState;
-    // Saved folder waiting for your OK: ask for it. If Chrome can't (the folder moved, the
-    // permission broke), fall through and pick the folder again.
-    if (dir && await permission(dir) !== 'granted') {
-      const ok = await dir.requestPermission({ mode: 'readwrite' }).catch(() => null);
-      if (ok === 'granted') { folderState.error = ''; return writeFolderBackup(); }
-      if (ok === 'denied') return showFolder(); // you said no
-    }
-    const pick = await showDirectoryPicker({ id: 'url-bookmarker-backup', mode: 'readwrite' });
+    // Always the folder picker, opened in the saved folder: selecting it grants the permission again.
+    // ponytail: Chrome's own re-ask (requestPermission) never answered on some setups, so it isn't used.
+    const open = startIn => showDirectoryPicker({ id: 'url-bookmarker-backup', mode: 'readwrite', ...(startIn && { startIn }) });
+    const pick = await open(folderState.dir).catch(e => (e.name === 'AbortError' ? Promise.reject(e) : open())); // a broken saved folder: start fresh
     // Catch picking the wrong folder: the extension folder has this extension's manifest.json.
     const name = await pick.getFileHandle('manifest.json').then(h => h.getFile()).then(f => f.text()).then(t => JSON.parse(t).name).catch(() => null);
     if (name !== chrome.runtime.getManifest().name
@@ -445,7 +440,7 @@ $('folderBtn').onclick = async () => {
 idb('readonly', s => s.get('dir')).then(async dir => {
   folderState.dir = dir || null;
   if (await showFolder()) return writeFolderBackup();
-  if (dir) toast('Backup to the extension folder is paused.', { label: 'Allow', run: () => $('folderBtn').click() });
+  if (dir) toast('Backup to the extension folder is paused.', { label: 'Pick folder', run: () => $('folderBtn').click() });
 }).catch(e => { folderState.error = `couldn't read the saved folder (${e.message})`; showFolder(); });
 
 // After a reinstall the background pulls the Downloads backup back in (see background.js).

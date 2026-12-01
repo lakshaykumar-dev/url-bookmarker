@@ -58,7 +58,7 @@ The screenshots use made-up sample data.
 ## Backups
 
 - Every change is saved as `bookmarks.json` (links, folders, to-dos, notes, greeting name and clocks) in two places:
-  - **This extension's folder**, once you pick it: **Sync → Backup folder → Choose folder**, then select the extension's folder. Browsers only let an extension write outside Downloads to a folder you picked, and they may ask again after a restart. The page then shows "Backup to the extension folder is paused"; click **Allow**. The file is git-ignored.
+  - **This extension's folder**, once you pick it: **Sync → Backup folder → Choose folder**, then select the extension's folder. Browsers only let an extension write outside Downloads to a folder you picked, and they may ask again after a restart. The page then shows "Backup to the extension folder is paused"; click **Pick folder** and select the same folder again (the picker opens in it). The file is git-ignored.
   - **Downloads/URL Bookmarker/**, always, as a fallback.
   **Export** saves the same file. Backups never contain your password or sign-in session.
 - **Reinstalled?** On first start the extension reads both backups back in by itself, before any new backup overwrites them. Nothing is replaced; missing items are added. Sign in again to sync. After a reinstall, pick the backup folder once more. Reading Downloads needs "Allow access to file URLs", which is on by default for an unpacked extension.
