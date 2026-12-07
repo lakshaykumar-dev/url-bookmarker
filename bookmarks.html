@@ -736,7 +736,10 @@
             <div id="noteText" class="note-text" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note text" data-placeholder="Start writing…"></div>
             <div class="note-foot">
               <span id="noteSaved"></span>
-              <button class="btn small danger" id="deleteNote" title="Delete note"><svg class="i"><use href="#i-trash"/></svg><span>Delete</span></button>
+              <span style="display:flex;gap:8px">
+                <button class="btn small" id="copyNote" title="Copy this page with its formatting"><svg class="i"><use href="#i-copy"/></svg><span>Copy</span></button>
+                <button class="btn small danger" id="deleteNote" title="Delete note"><svg class="i"><use href="#i-trash"/></svg><span>Delete</span></button>
+              </span>
             </div>
           </div>
         </div>

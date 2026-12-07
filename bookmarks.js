@@ -952,6 +952,22 @@ const newNote = () => {
 };
 $('newNote').onclick = $('newNoteEmpty').onclick = newNote;
 
+// Copies the open page as rich text (bold, lists, links…) plus plain text for apps without formatting.
+// Checklist ticks are CSS-drawn, so they become ☐/☑ characters to survive the paste.
+$('copyNote').onclick = async () => {
+  const text = $('noteText').innerText.trim();
+  if (!text) return toast('Nothing to copy on this page');
+  const copy = $('noteText').cloneNode(true);
+  copy.querySelectorAll('ul.checklist > li').forEach(li => li.prepend(li.classList.contains('checked') ? '☑ ' : '☐ '));
+  const blob = (s, type) => new Blob([s], { type });
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/html': blob(copy.innerHTML, 'text/html'), 'text/plain': blob(text, 'text/plain') })]);
+    toast('Copied with formatting');
+  } catch (e) {
+    toast(`Couldn't copy: ${e.message}`);
+  }
+};
+
 $('deleteNote').onclick = async () => {
   const n = data.notes.find(x => x.id === noteId);
   if (!n) return;
